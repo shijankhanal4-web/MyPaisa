@@ -18,7 +18,7 @@ let customDateStart = dateKey(new Date(new Date().getFullYear(),new Date().getMo
 let customDateEnd = today;
 const defaultState = {
   profile: { name: '', email: '', phone: '' },
-  settings: { baseCurrency: 'INR', dateFormat: 'DD MMM YYYY', theme: 'light', exchangeRates: { INR: 1, NPR: null } },
+  settings: { baseCurrency: 'INR', dateFormat: 'DD MMM YYYY', theme: 'light', nprPerInrRate: 1.6, exchangeRates: { INR: 1, NPR: 0.625 } },
   accounts: [
     { id: 'cash', name: 'Cash', provider: '', type: 'Cash', currency: 'INR', balance: 0, color: '#35a779' },
     { id: 'sbi', name: 'SBI Bank', provider: 'State Bank of India', type: 'Bank account', currency: 'NPR', balance: 0, color: '#315cdb' },
@@ -31,6 +31,7 @@ const defaultState = {
   balanceSnapshots: []
 };
 
+let initialRateSnapshotNeeded = false;
 let state = loadState();
 let currentView = 'home';
 
@@ -50,6 +51,14 @@ function loadState() {
       loaded.transactions = [];
       loaded.budgets = [];
       loaded.settings.exchangeRates.NPR = null;
+    }
+    const nprToInr = Number(loaded.settings.exchangeRates.NPR);
+    if (Number.isFinite(nprToInr) && nprToInr > 0) {
+      loaded.settings.nprPerInrRate = 1 / nprToInr;
+    } else {
+      loaded.settings.nprPerInrRate = 1.6;
+      loaded.settings.exchangeRates.NPR = 1 / 1.6;
+      initialRateSnapshotNeeded = true;
     }
     return loaded;
   } catch (_) {
@@ -577,6 +586,7 @@ function exportCsv(){
   a.href=url;a.download='mypaisa-transfers.csv';a.click();URL.revokeObjectURL(url);toast('CSV exported');
 }
 
+if(initialRateSnapshotNeeded){recordBalanceSnapshot(today);saveState();}
 if(state.settings.theme==='dark')document.body.classList.add('dark');
 updateProfileDisplay();
 document.getElementById('today-label').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});

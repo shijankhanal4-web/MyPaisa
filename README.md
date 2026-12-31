@@ -14,7 +14,7 @@ Then visit `http://localhost:8000`.
 
 ## Data and privacy
 
-The app stores balances, transactions, exchange-rate settings, profile details, and snapshots in the current browser's local storage. It has no server-side database, bank connection, or live exchange-rate feed. In Settings, enter how many NPR equal ₹1. Avoid using a shared browser profile for personal finance data.
+The app stores balances, transactions, exchange-rate settings, profile details, and snapshots in the current browser's local storage. It has no server-side database, bank connection, or live exchange-rate feed. The default exchange rate is ₹1 = रू1.6 and can be changed in Settings. Avoid using a shared browser profile for personal finance data.
 
 On the Roommates page, add INR items to each person's money list and choose who owes whom. Tick an item when it is settled to record the matching payment in Cash and update that person's balance.
 
