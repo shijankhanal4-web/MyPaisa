@@ -34,38 +34,84 @@ const defaultState = {
 let initialRateSnapshotNeeded = false;
 let state = loadState();
 let currentView = 'home';
+const supabaseConfig = window.MYPAISA_SUPABASE_CONFIG || {};
+const supabaseUrl = String(supabaseConfig.url || '').trim();
+const supabaseAnonKey = String(supabaseConfig.anonKey || '').trim();
+const cloudConfigured = Boolean(supabaseUrl && supabaseAnonKey);
+let supabaseClient = null;
+let cloudUserId = null;
+let cloudUserEmail = '';
+let cloudSaveQueue = Promise.resolve();
+let pendingCloudAccount = null;
+let pendingLocalState = null;
+let authMode = 'signin';
 
+function copyDefaultState() { return JSON.parse(JSON.stringify(defaultState)); }
+function normalizeState(saved) {
+  if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return copyDefaultState();
+  const loaded = { ...copyDefaultState(), ...saved };
+  loaded.profile = { ...defaultState.profile, ...(saved.profile || {}) };
+  loaded.settings = { ...defaultState.settings, ...(saved.settings || {}), baseCurrency: 'INR' };
+  loaded.settings.exchangeRates = { ...defaultState.settings.exchangeRates, ...(saved.settings?.exchangeRates || {}) };
+  loaded.accounts = Array.isArray(saved.accounts) ? saved.accounts : copyDefaultState().accounts;
+  loaded.people = Array.isArray(saved.people) ? saved.people : [];
+  loaded.categories = Array.isArray(saved.categories) ? saved.categories : [...defaultState.categories];
+  loaded.transactions = Array.isArray(saved.transactions) ? saved.transactions : [];
+  loaded.budgets = Array.isArray(saved.budgets) ? saved.budgets : [];
+  loaded.balanceSnapshots = Array.isArray(saved.balanceSnapshots) ? saved.balanceSnapshots : [];
+  const oldDemo = loaded.transactions.length === 5 && loaded.transactions.every(t => /^t[1-5]$/.test(t.id));
+  if (oldDemo) {
+    loaded.accounts = copyDefaultState().accounts;
+    loaded.people = [];
+    loaded.transactions = [];
+    loaded.budgets = [];
+    loaded.settings.exchangeRates.NPR = null;
+  }
+  const nprToInr = Number(loaded.settings.exchangeRates.NPR);
+  if (Number.isFinite(nprToInr) && nprToInr > 0) {
+    loaded.settings.nprPerInrRate = 1 / nprToInr;
+  } else {
+    loaded.settings.nprPerInrRate = 1.6;
+    loaded.settings.exchangeRates.NPR = 1 / 1.6;
+    initialRateSnapshotNeeded = true;
+  }
+  return loaded;
+}
 function loadState() {
   try {
-    const saved = JSON.parse(localStorage.getItem('mypaisa-state'));
-    if (!saved) return JSON.parse(JSON.stringify(defaultState));
-    const loaded = { ...JSON.parse(JSON.stringify(defaultState)), ...saved };
-    loaded.profile = { ...defaultState.profile, ...(saved.profile || {}) };
-    loaded.settings = { ...defaultState.settings, ...(saved.settings || {}), baseCurrency: 'INR' };
-    loaded.settings.exchangeRates = { ...defaultState.settings.exchangeRates, ...(saved.settings?.exchangeRates || {}) };
-    loaded.balanceSnapshots = saved.balanceSnapshots || [];
-    const oldDemo = (saved.transactions || []).length === 5 && saved.transactions.every(t => /^t[1-5]$/.test(t.id));
-    if (oldDemo) {
-      loaded.accounts = JSON.parse(JSON.stringify(defaultState.accounts));
-      loaded.people = [];
-      loaded.transactions = [];
-      loaded.budgets = [];
-      loaded.settings.exchangeRates.NPR = null;
-    }
-    const nprToInr = Number(loaded.settings.exchangeRates.NPR);
-    if (Number.isFinite(nprToInr) && nprToInr > 0) {
-      loaded.settings.nprPerInrRate = 1 / nprToInr;
-    } else {
-      loaded.settings.nprPerInrRate = 1.6;
-      loaded.settings.exchangeRates.NPR = 1 / 1.6;
-      initialRateSnapshotNeeded = true;
-    }
-    return loaded;
+    const saved = localStorage.getItem('mypaisa-state');
+    return saved ? normalizeState(JSON.parse(saved)) : copyDefaultState();
   } catch (_) {
-    return JSON.parse(JSON.stringify(defaultState));
+    return copyDefaultState();
   }
 }
-function saveState() { localStorage.setItem('mypaisa-state', JSON.stringify(state)); }
+function userStateKey(userId) { return `mypaisa-state:${userId}`; }
+function saveState() {
+  const serialized = JSON.stringify(state);
+  if (!cloudConfigured) {
+    localStorage.setItem('mypaisa-state', serialized);
+    return Promise.resolve(true);
+  }
+  if (!cloudUserId) return Promise.resolve(false);
+  const userId = cloudUserId;
+  localStorage.setItem(userStateKey(userId), serialized);
+  const snapshot = JSON.parse(serialized);
+  cloudSaveQueue = cloudSaveQueue.then(async () => {
+    const { error } = await supabaseClient.from('finance_states').upsert(
+      { user_id: userId, state: snapshot, updated_at: new Date().toISOString() },
+      { onConflict: 'user_id' }
+    );
+    if (error) throw error;
+    setDatabaseStatus('All changes synced to your private account.', false);
+    return true;
+  }).catch(error => {
+    const message = error?.message || 'Unknown database error';
+    setDatabaseStatus(`Cloud sync failed. This device has a local copy. ${message}`, true);
+    toast('Could not sync to the database. Your changes remain on this device.');
+    return false;
+  });
+  return cloudSaveQueue;
+}
 function money(amount, currency) {
   const symbol = currency === 'NPR' ? 'रू' : '₹';
   return `${symbol}${Number(amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -430,15 +476,174 @@ function renderBalanceHistory(granularity='daily'){
   const points=values.map((value,index)=>`${index*(600/Math.max(snapshots.length-1,1))},${170-((value-min)/spread)*130}`).join(' ');
   return `<svg class="history-chart" viewBox="0 0 600 200" role="img" aria-label="${granularity} balance history"><line x1="0" y1="175" x2="600" y2="175" stroke="var(--line)"/><polyline points="${points}" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${values.map((v,i)=>`<circle cx="${i*(600/Math.max(values.length-1,1))}" cy="${170-((v-min)/spread)*130}" r="4" fill="var(--blue)"><title>${formatDate(snapshots[i].date)}: ${money(v,'INR')}</title></circle>`).join('')}</svg><div class="balance-history">${snapshots.slice(-6).map(s=>`<div><span>${formatDate(s.date)}</span><b>${money(s.totalInr,'INR')}</b></div>`).join('')}</div>`;
 }
+let cloudSyncMessage='Cloud sync is ready.';
+let cloudSyncIsError=false;
+function setDatabaseStatus(message,isError){
+  cloudSyncMessage=message;cloudSyncIsError=isError;
+  const status=document.getElementById('database-sync-status');
+  if(status){status.textContent=message;status.classList.toggle('error',isError);}
+}
+function setAuthMessage(message,isError=false){
+  const status=document.getElementById('auth-message');
+  status.textContent=message;status.classList.toggle('error',isError);
+}
+function setAuthMode(mode){
+  authMode=mode;
+  const signup=mode==='signup';
+  document.getElementById('auth-title').textContent=signup?'Create your MyPaisa account':'Sign in to MyPaisa';
+  document.getElementById('auth-submit').textContent=signup?'Create account':'Sign in';
+  document.getElementById('auth-mode-toggle').textContent=signup?'Already have an account? Sign in':'New to MyPaisa? Create an account';
+  document.querySelector('#auth-form input[name="password"]').autocomplete=signup?'new-password':'current-password';
+  setAuthMessage('');
+}
+function showAuthScreen(message=''){
+  document.querySelector('.sidebar').hidden=true;
+  document.querySelector('.main').hidden=true;
+  document.querySelector('.mobile-nav').hidden=true;
+  document.getElementById('auth-screen').hidden=false;
+  document.getElementById('local-import-panel').hidden=true;
+  setAuthMessage(message);
+}
+function showCloudApp(){
+  document.getElementById('auth-screen').hidden=true;
+  document.querySelector('.sidebar').hidden=false;
+  document.querySelector('.main').hidden=false;
+  document.querySelector('.mobile-nav').hidden=false;
+  document.body.classList.toggle('dark',state.settings.theme==='dark');
+  updateProfileDisplay();
+  setDatabaseStatus('All changes synced to your private account.',false);
+  navigate('home');
+}
+async function loadCloudAccount(user){
+  showAuthScreen('Loading your private account…');
+  try{
+    const {data,error}=await supabaseClient.from('finance_states').select('state').eq('user_id',user.id).maybeSingle();
+    if(error)throw error;
+    cloudUserEmail=user.email||'';
+    if(data){
+      if(!data.state||typeof data.state!=='object'||Array.isArray(data.state))throw new Error('The saved finance data has an invalid format.');
+      initialRateSnapshotNeeded=false;
+      state=normalizeState(data.state);
+      const needsSnapshot=initialRateSnapshotNeeded;
+      initialRateSnapshotNeeded=false;
+      cloudUserId=user.id;
+      if(needsSnapshot)recordBalanceSnapshot(today);
+      localStorage.setItem(userStateKey(user.id),JSON.stringify(state));
+      showCloudApp();
+      if(needsSnapshot)await saveState();
+      return;
+    }
+    pendingCloudAccount={id:user.id,email:user.email||''};
+    pendingLocalState=localStorage.getItem(userStateKey(user.id))||localStorage.getItem('mypaisa-state');
+    if(pendingLocalState){
+      showAuthScreen('Choose what to do with the data saved in this browser.');
+      document.getElementById('local-import-panel').hidden=false;
+      return;
+    }
+    initialRateSnapshotNeeded=false;
+    state=copyDefaultState();
+    cloudUserId=user.id;
+    showCloudApp();
+    await saveState();
+  }catch(error){
+    cloudUserId=null;
+    setAuthMessage(`Could not load your private account: ${error?.message||'Unknown database error'}`,true);
+  }
+}
+async function initializeCloudAuth(){
+  showAuthScreen('Connecting to the private database…');
+  try{
+    if(!window.supabase||typeof window.supabase.createClient!=='function')throw new Error('The Supabase client could not be loaded. Check your internet connection and reload.');
+    supabaseClient=window.supabase.createClient(supabaseUrl,supabaseAnonKey);
+    const {data,error}=await supabaseClient.auth.getSession();
+    if(error)throw error;
+    if(data.session?.user)await loadCloudAccount(data.session.user);
+    else showAuthScreen();
+  }catch(error){
+    setAuthMessage(`Database connection failed: ${error?.message||'Unknown error'}`,true);
+  }
+}
+async function submitAuthForm(event){
+  event.preventDefault();
+  if(!supabaseClient)return setAuthMessage('The database client is not ready. Reload the page and try again.',true);
+  const form=new FormData(event.currentTarget),email=String(form.get('email')||'').trim(),password=String(form.get('password')||'');
+  const submit=document.getElementById('auth-submit');
+  submit.disabled=true;setAuthMessage(authMode==='signup'?'Creating your account…':'Signing in…');
+  try{
+    if(authMode==='signup'){
+      const {data,error}=await supabaseClient.auth.signUp({email,password,options:{emailRedirectTo:window.location.href}});
+      if(error)throw error;
+      if(data.session?.user)await loadCloudAccount(data.session.user);
+      else setAuthMessage('Account created. Check your email to confirm it, then sign in.');
+    }else{
+      const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
+      if(error)throw error;
+      if(!data.session?.user)throw new Error('No authenticated session was returned.');
+      await loadCloudAccount(data.session.user);
+    }
+  }catch(error){
+    setAuthMessage(error?.message||'Could not authenticate with Supabase.',true);
+  }finally{
+    submit.disabled=false;
+  }
+}
+async function chooseCloudAccountData(importExisting){
+  if(!pendingCloudAccount)return;
+  try{
+    const sourceUserId=pendingCloudAccount.id;
+    const clearLegacyCopy=importExisting&&!localStorage.getItem(userStateKey(sourceUserId))&&Boolean(localStorage.getItem('mypaisa-state'));
+    initialRateSnapshotNeeded=false;
+    state=importExisting?normalizeState(JSON.parse(pendingLocalState)):copyDefaultState();
+    const needsSnapshot=initialRateSnapshotNeeded;
+    initialRateSnapshotNeeded=false;
+    cloudUserId=pendingCloudAccount.id;
+    cloudUserEmail=pendingCloudAccount.email;
+    pendingCloudAccount=null;pendingLocalState=null;
+    if(needsSnapshot)recordBalanceSnapshot(today);
+    showCloudApp();
+    const synced=await saveState();
+    if(synced&&clearLegacyCopy)localStorage.removeItem('mypaisa-state');
+  }catch(error){
+    setAuthMessage(`Could not prepare this account's data: ${error?.message||'Unknown error'}`,true);
+  }
+}
+async function cancelCloudImport(){
+  try{
+    const {error}=await supabaseClient.auth.signOut();
+    if(error)throw error;
+    pendingCloudAccount=null;pendingLocalState=null;
+    showAuthScreen('Signed out. The data in this browser was not changed.');
+  }catch(error){
+    setAuthMessage(`Could not sign out: ${error?.message||'Unknown error'}`,true);
+  }
+}
+async function signOutCloudAccount(){
+  try{
+    await cloudSaveQueue;
+    const {error}=await supabaseClient.auth.signOut();
+    if(error)throw error;
+    cloudUserId=null;cloudUserEmail='';state=copyDefaultState();
+    document.getElementById('app-content').innerHTML='';
+    showAuthScreen('You have signed out.');
+  }catch(error){
+    toast(`Could not sign out: ${error?.message||'Unknown error'}`);
+  }
+}
+function databaseSettingsMarkup(){
+  if(!cloudConfigured)return `<article class="card setting-card"><h3>Private cloud sync</h3><p class="empty-state">Not connected. Configure your Supabase project URL and public anon key in <code>supabase-config.js</code>, then run <code>supabase-schema.sql</code>. Until then, data stays in this browser only.</p></article>`;
+  return `<article class="card setting-card"><h3>Private cloud account</h3><p class="empty-state">${cloudUserId?`Signed in as ${escapeHtml(cloudUserEmail)}. Your finance records are private to this account.`:'Supabase is configured, but no account is signed in.'}</p>${cloudUserId?`<p id="database-sync-status" class="database-sync-status ${cloudSyncIsError?'error':''}">${escapeHtml(cloudSyncMessage)}</p><button class="secondary-button" id="database-sign-out">Sign out</button>`:''}</article>`;
+}
 function renderSettings(){
-  document.getElementById('app-content').innerHTML=`<div class="view-head"><div><p class="eyebrow">Preferences</p><h2>Settings</h2></div></div><div class="settings-grid"><article class="card setting-card"><h3>Currency &amp; display</h3><div class="setting-row"><span>Consolidated display currency</span><strong>INR</strong></div><div class="setting-row"><span>INR exchange rate</span><strong>₹1 = ₹1</strong></div><label class="field rate-field"><span>Manual exchange rate</span><span class="rate-input"><strong>₹1 =</strong><input id="inr-to-npr-rate" type="number" min="0.0001" step="0.0001" value="${hasNprRate()?formatExchangeRate(nprPerInr()):''}" placeholder="Enter NPR per INR"><strong>NPR</strong></span></label><p class="empty-state">Enter how many NPR equal ₹1. Current bank equivalents use the inverse rate. New transactions and saved historical rates are not changed.</p><div class="setting-row"><span>Custom categories</span><button class="secondary-button" id="add-category">Add category</button></div></article><article class="card setting-card"><h3>Personalisation &amp; data</h3><div class="setting-row"><span>Theme</span><button class="secondary-button" id="settings-theme">Toggle dark mode</button></div><div class="setting-row"><span>Export data</span><button class="secondary-button" id="settings-export">Download CSV</button></div><div class="setting-row"><span>Clear personal data</span><button class="secondary-button" id="reset-demo">Reset data</button></div><div class="setting-row"><span>Manage accounts</span><button class="secondary-button" id="manage-accounts">Open accounts</button></div></article><article class="card setting-card profile-settings-card" id="profile-settings"><h3>Personal profile</h3><p class="empty-state">These details are saved only in this browser and used to personalise your account.</p><form id="profile-form"><label class="field"><span>Full name</span><input name="name" autocomplete="name" required maxlength="80" value="${escapeHtml(state.profile.name)}" placeholder="Your name"></label><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="email" maxlength="120" value="${escapeHtml(state.profile.email)}" placeholder="Optional"></label><label class="field"><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" value="${escapeHtml(state.profile.phone)}" placeholder="Optional"></label><button type="submit" class="primary-button">Save profile</button></form></article></div>`;
+  document.getElementById('app-content').innerHTML=`<div class="view-head"><div><p class="eyebrow">Preferences</p><h2>Settings</h2></div></div><div class="settings-grid"><article class="card setting-card"><h3>Currency &amp; display</h3><div class="setting-row"><span>Consolidated display currency</span><strong>INR</strong></div><div class="setting-row"><span>INR exchange rate</span><strong>₹1 = ₹1</strong></div><label class="field rate-field"><span>Manual exchange rate</span><span class="rate-input"><strong>₹1 =</strong><input id="inr-to-npr-rate" type="number" min="0.0001" step="0.0001" value="${hasNprRate()?formatExchangeRate(nprPerInr()):''}" placeholder="Enter NPR per INR"><strong>NPR</strong></span></label><p class="empty-state">Enter how many NPR equal ₹1. Current bank equivalents use the inverse rate. New transactions and saved historical rates are not changed.</p><div class="setting-row"><span>Custom categories</span><button class="secondary-button" id="add-category">Add category</button></div></article><article class="card setting-card"><h3>Personalisation &amp; data</h3><div class="setting-row"><span>Theme</span><button class="secondary-button" id="settings-theme">Toggle dark mode</button></div><div class="setting-row"><span>Export data</span><button class="secondary-button" id="settings-export">Download CSV</button></div><div class="setting-row"><span>Clear personal data</span><button class="secondary-button" id="reset-demo">Reset data</button></div><div class="setting-row"><span>Manage accounts</span><button class="secondary-button" id="manage-accounts">Open accounts</button></div></article><article class="card setting-card profile-settings-card" id="profile-settings"><h3>Personal profile</h3><p class="empty-state">${cloudUserId?'These details sync with your private account.':'These details are saved only in this browser and used to personalise your account.'}</p><form id="profile-form"><label class="field"><span>Full name</span><input name="name" autocomplete="name" required maxlength="80" value="${escapeHtml(state.profile.name)}" placeholder="Your name"></label><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="email" maxlength="120" value="${escapeHtml(state.profile.email)}" placeholder="Optional"></label><label class="field"><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" value="${escapeHtml(state.profile.phone)}" placeholder="Optional"></label><button type="submit" class="primary-button">Save profile</button></form></article>${databaseSettingsMarkup()}</div>`;
   document.getElementById('inr-to-npr-rate').onchange=e=>{const rate=Number(e.target.value);if(!Number.isFinite(rate)||rate<=0){e.target.value=hasNprRate()?formatExchangeRate(nprPerInr()):'';return toast('Exchange rate must be greater than zero');}state.settings.nprPerInrRate=rate;state.settings.exchangeRates.NPR=1/rate;recordBalanceSnapshot(today);saveState();navigate('settings');toast('INR to NPR rate saved');};
   document.getElementById('profile-form').onsubmit=e=>{e.preventDefault();const form=new FormData(e.target);state.profile={name:String(form.get('name')||'').trim(),email:String(form.get('email')||'').trim(),phone:String(form.get('phone')||'').trim()};saveState();updateProfileDisplay();toast('Profile saved');};
   document.getElementById('settings-theme').onclick=toggleTheme;
   document.getElementById('settings-export').onclick=exportCsv;
   document.getElementById('add-category').onclick=()=>{const name=prompt('Category name');if(!name?.trim())return;const category=name.trim();if(!state.categories.some(c=>c.toLowerCase()===category.toLowerCase()))state.categories.push(category);saveState();navigate('settings');toast('Category added');};
-  document.getElementById('reset-demo').onclick=()=>{if(confirm('Clear all saved personal finance data?')){localStorage.removeItem('mypaisa-state');state=loadState();navigate('home');}};
+  document.getElementById('reset-demo').onclick=()=>{if(confirm('Clear all saved personal finance data?')){if(cloudUserId){state=copyDefaultState();recordBalanceSnapshot(today);saveState();}else{localStorage.removeItem('mypaisa-state');state=loadState();}navigate('home');}};
   document.getElementById('manage-accounts').onclick=()=>navigate('accounts');
+  const signOutButton=document.getElementById('database-sign-out');
+  if(signOutButton)signOutButton.onclick=signOutCloudAccount;
 }
 function updateProfileDisplay(){
   const name=state.profile.name.trim();
@@ -475,6 +680,11 @@ function renderSplitPeople(){
   document.getElementById('split-people').innerHTML=state.people.map(p=>`<div class="split-person"><label><input type="checkbox" value="${p.id}" class="split-person-check"><span>${escapeHtml(p.name)}</span></label><input type="number" min="0" step="0.01" class="split-person-value" value="0" placeholder="Amount"></div>`).join('');
 }
 
+document.getElementById('auth-form').onsubmit=submitAuthForm;
+document.getElementById('auth-mode-toggle').onclick=()=>setAuthMode(authMode==='signin'?'signup':'signin');
+document.getElementById('import-local-data').onclick=()=>chooseCloudAccountData(true);
+document.getElementById('start-fresh').onclick=()=>chooseCloudAccountData(false);
+document.getElementById('cancel-cloud-import').onclick=cancelCloudImport;
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=e=>{e.preventDefault(); navigate(b.dataset.view);});
 document.querySelectorAll('[data-close-modal]').forEach(b=>b.onclick=()=>closeModal('transaction-modal'));
 document.querySelectorAll('[data-close-account]').forEach(b=>b.onclick=()=>closeModal('account-modal'));
@@ -586,8 +796,15 @@ function exportCsv(){
   a.href=url;a.download='mypaisa-transfers.csv';a.click();URL.revokeObjectURL(url);toast('CSV exported');
 }
 
-if(initialRateSnapshotNeeded){recordBalanceSnapshot(today);saveState();}
-if(state.settings.theme==='dark')document.body.classList.add('dark');
-updateProfileDisplay();
 document.getElementById('today-label').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});
-navigate('home');
+if(cloudConfigured){
+  document.querySelector('.sidebar').hidden=true;
+  document.querySelector('.main').hidden=true;
+  document.querySelector('.mobile-nav').hidden=true;
+  initializeCloudAuth();
+}else{
+  if(initialRateSnapshotNeeded){recordBalanceSnapshot(today);saveState();}
+  if(state.settings.theme==='dark')document.body.classList.add('dark');
+  updateProfileDisplay();
+  navigate('home');
+}

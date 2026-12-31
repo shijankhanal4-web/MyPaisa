@@ -14,9 +14,22 @@ Then visit `http://localhost:8000`.
 
 ## Data and privacy
 
-The app stores balances, transactions, exchange-rate settings, profile details, and snapshots in the current browser's local storage. It has no server-side database, bank connection, or live exchange-rate feed. The default exchange rate is ₹1 = रू1.6 and can be changed in Settings. Avoid using a shared browser profile for personal finance data.
+The site is static and has no bank connection or live exchange-rate feed. Until Supabase is configured, finance data is stored only in the current browser. The default exchange rate is ₹1 = रू1.6 and can be changed in Settings.
 
 On the Roommates page, add INR items to each person's money list and choose who owes whom. Tick an item when it is settled to record the matching payment in Cash and update that person's balance.
+
+## Enable private cloud sync
+
+Each person has a separate account; finance data is never shared with other visitors. To enable account login and cross-device sync:
+
+1. Create a Supabase project and enable email/password authentication.
+2. In the Supabase SQL Editor, run [`supabase-schema.sql`](./supabase-schema.sql). It creates the private per-user state table and row-level security policies.
+3. Copy the project URL and **publishable/anon key** into `supabase-config.js`.
+4. In Supabase Authentication URL settings, add `https://shijankhanal4-web.github.io/MyPaisa/` as the site URL and an allowed redirect URL.
+5. Commit and push the configuration file to `main`, then wait for GitHub Pages to deploy.
+6. Create an account on the site and sign in. If this browser already has local finance data, choose whether to import it into the new account.
+
+The Supabase URL and publishable/anon key are public client settings; row-level security protects the records. **Never put a Supabase service-role key in this repository or website.** After setup, each signed-in user reads and writes only their own finance-state row.
 
 ## Deployment
 

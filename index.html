@@ -10,6 +10,30 @@
   <link rel="stylesheet" href="./finance.css" />
 </head>
 <body>
+  <section class="auth-screen" id="auth-screen" hidden>
+    <div class="auth-card card">
+      <div class="brand"><span class="brand-mark">M</span><span>MyPaisa</span></div>
+      <p class="eyebrow">Private financial account</p>
+      <h1 id="auth-title">Sign in to MyPaisa</h1>
+      <p class="empty-state">Your financial records are private to your account and sync across your devices.</p>
+      <form id="auth-form">
+        <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com"></label>
+        <label class="field"><span>Password</span><input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128" placeholder="At least 8 characters"></label>
+        <button type="submit" class="primary-button" id="auth-submit">Sign in</button>
+      </form>
+      <button type="button" class="text-button auth-mode-toggle" id="auth-mode-toggle">New to MyPaisa? Create an account</button>
+      <p class="auth-message" id="auth-message" role="status" aria-live="polite"></p>
+      <section class="local-import-panel" id="local-import-panel" hidden>
+        <h2>Existing data found in this browser</h2>
+        <p>Choose whether to copy it to this private account. After a successful import, the old browser-only copy is cleared; a private per-account cache is kept.</p>
+        <div class="auth-choice-actions">
+          <button type="button" class="primary-button" id="import-local-data">Import existing data</button>
+          <button type="button" class="secondary-button" id="start-fresh">Start with an empty account</button>
+          <button type="button" class="text-button" id="cancel-cloud-import">Sign out without importing</button>
+        </div>
+      </section>
+    </div>
+  </section>
   <aside class="sidebar">
     <a class="brand" href="#" data-view="home">
       <span class="brand-mark">M</span>
@@ -126,8 +150,9 @@
       </form>
     </section>
   </div>
-
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="./supabase-config.js"></script>
   <script src="./finance.js"></script>
 </body>
 </html>
