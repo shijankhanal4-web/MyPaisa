@@ -1,0 +1,23 @@
+# MyPaisa
+
+A static personal finance dashboard for tracking cash, NPR bank accounts, INR totals, expenses, transfers, and roommate balances.
+
+## Run locally
+
+Open `index.html` in a browser, or serve the repository root:
+
+```bash
+python -m http.server 8000
+```
+
+Then visit `http://localhost:8000`.
+
+## Data and privacy
+
+The app stores balances, transactions, exchange-rate settings, and snapshots in the current browser's local storage. It has no server-side database, bank connection, or live exchange-rate feed. Set the NPR-to-INR exchange rate in Settings. Avoid using a shared browser profile for personal finance data.
+
+## Deployment
+
+Pushing to `main` runs the GitHub Pages workflow in `.github/workflows/deploy-pages.yml`. Once the workflow succeeds, the site is published at:
+
+`https://shijankhanal4-web.github.io/MyPaisa/`

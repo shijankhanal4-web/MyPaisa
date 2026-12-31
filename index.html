@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MyPaisa - Personal Finance</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="./finance.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="#" data-view="home">
+      <span class="brand-mark">M</span>
+      <span>MyPaisa</span>
+    </a>
+    <nav class="nav">
+      <button class="nav-item active" data-view="home"><span data-icon="dashboard"></span><span>Home</span></button>
+      <button class="nav-item" data-view="cash"><span data-icon="accounts"></span><span>Cash</span></button>
+      <button class="nav-item" data-view="sbi"><span data-icon="accounts"></span><span>SBI Bank</span></button>
+      <button class="nav-item" data-view="prime"><span data-icon="accounts"></span><span>Prime Bank</span></button>
+      <button class="nav-item" data-view="roommates"><span data-icon="people"></span><span>Roommates</span></button>
+    </nav>
+    <div class="sidebar-footer">
+      <button class="nav-item" data-view="settings"><span data-icon="settings"></span><span>Settings</span></button>
+      <div class="profile">
+        <div class="avatar">AS</div>
+        <div><strong>Aarohi Shah</strong><small>Personal account</small></div>
+        <button class="icon-button" aria-label="Profile menu">•••</button>
+      </div>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="menu-button" id="menu-button" aria-label="Open menu">☰</button>
+      <div>
+        <p class="eyebrow" id="today-label"></p>
+            <h1 id="page-title">Home</h1>
+      </div>
+      <div class="top-actions">
+        <button class="icon-button" id="theme-button" aria-label="Toggle theme">☾</button>
+        <button class="icon-button notification-button" aria-label="Notifications">♢<span></span></button>
+        <button class="primary-button" id="add-transaction-button"><span>＋</span> Add transaction</button>
+      </div>
+    </header>
+
+    <div id="app-content"></div>
+  </main>
+
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button class="active" data-view="home"><span data-icon="dashboard"></span><small>Home</small></button>
+    <button data-view="cash"><span data-icon="accounts"></span><small>Cash</small></button>
+    <button class="mobile-add" id="mobile-add" aria-label="Add transaction">＋</button>
+    <button data-view="sbi"><span data-icon="accounts"></span><small>SBI</small></button>
+    <button data-view="prime"><span data-icon="accounts"></span><small>Prime</small></button>
+    <button data-view="roommates"><span data-icon="people"></span><small>Roommates</small></button>
+  </nav>
+
+  <div class="modal-backdrop" id="transaction-modal" aria-hidden="true">
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="transaction-modal-title">
+      <div class="modal-header">
+        <div><p class="eyebrow">New record</p><h2 id="transaction-modal-title">Add transaction</h2></div>
+        <button class="icon-button" data-close-modal aria-label="Close">×</button>
+      </div>
+      <form id="transaction-form">
+        <div class="segmented" id="transaction-type-control">
+          <label><input type="radio" name="type" value="expense" checked><span>Expense</span></label>
+          <label><input type="radio" name="type" value="income"><span>Income</span></label>
+          <label><input type="radio" name="type" value="transfer"><span>Transfer</span></label>
+        </div>
+        <div class="form-grid">
+          <label class="field"><span>Title</span><input name="title" required placeholder="e.g. Grocery shopping"></label>
+          <label class="field"><span>Amount</span><div class="amount-input"><input name="amount" type="number" min="0.01" step="0.01" required placeholder="0.00"><select name="currency"><option>INR</option><option>NPR</option></select></div></label>
+          <label class="field"><span id="account-field-label">Paid from</span><select name="accountId" id="transaction-account"></select></label>
+          <label class="field" id="destination-field" hidden><span>To account</span><select name="destinationAccountId" id="destination-account"></select></label>
+          <label class="field" id="transfer-purpose-field" hidden><span>Transfer type</span><select name="transferPurpose"><option value="internal">Account transfer</option><option value="atm-withdrawal">ATM cash withdrawal</option></select></label>
+          <label class="field"><span>Category</span><select name="category" id="transaction-category"></select></label>
+          <label class="field"><span>Date</span><input name="date" type="date" required></label>
+        </div>
+        <label class="field"><span>Notes</span><textarea name="notes" rows="2" placeholder="Optional details"></textarea></label>
+        <div id="shared-controls" class="shared-controls">
+          <label class="check-row"><input type="checkbox" name="shared" id="shared-check"><span>Split this expense with others</span></label>
+          <div id="split-panel" hidden>
+            <div class="split-header"><span>People</span><select name="splitMethod"><option value="equal">Equal split</option><option value="custom">Custom amounts</option><option value="percentage">Percentage</option></select></div>
+            <div id="split-people"></div>
+          </div>
+        </div>
+        <div class="modal-actions"><button type="button" class="secondary-button" data-close-modal>Cancel</button><button type="submit" class="primary-button">Save transaction</button></div>
+      </form>
+    </section>
+  </div>
+
+  <div class="modal-backdrop" id="account-modal" aria-hidden="true">
+    <section class="modal compact" role="dialog" aria-modal="true">
+      <div class="modal-header"><div><p class="eyebrow">Financial account</p><h2 id="account-modal-title">Add account</h2></div><button class="icon-button" data-close-account aria-label="Close">×</button></div>
+      <form id="account-form">
+        <input type="hidden" name="id">
+        <div class="form-grid">
+          <label class="field"><span>Account name</span><input name="name" required placeholder="SBI Savings"></label>
+          <label class="field"><span>Provider</span><input name="provider" placeholder="State Bank of India"></label>
+          <label class="field"><span>Type</span><select name="type"><option>Bank account</option><option>Cash</option><option>Digital wallet</option><option>Savings</option><option>Other</option></select></label>
+          <label class="field"><span>Currency</span><select name="currency"><option>INR</option><option>NPR</option></select></label>
+          <label class="field"><span>Current balance</span><input name="balance" type="number" min="0" step="0.01" required></label>
+          <label class="field"><span>Colour</span><select name="color"><option value="#315cdb">Blue</option><option value="#ef8d63">Coral</option><option value="#8b79cf">Purple</option><option value="#35a779">Green</option></select></label>
+        </div>
+        <div class="modal-actions"><button type="button" class="secondary-button" data-close-account>Cancel</button><button type="submit" class="primary-button">Save account</button></div>
+      </form>
+    </section>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <script src="./finance.js"></script>
+</body>
+</html>
