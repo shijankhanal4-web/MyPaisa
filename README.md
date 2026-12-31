@@ -16,6 +16,8 @@ Then visit `http://localhost:8000`.
 
 The app stores balances, transactions, exchange-rate settings, profile details, and snapshots in the current browser's local storage. It has no server-side database, bank connection, or live exchange-rate feed. In Settings, enter how many NPR equal ₹1. Avoid using a shared browser profile for personal finance data.
 
+On the Roommates page, add INR items to each person's money list and choose who owes whom. Tick an item when it is settled to record the matching payment in Cash and update that person's balance.
+
 ## Deployment
 
 For the first deployment, a repository owner must select **Settings → Pages → Build and deployment → GitHub Actions**. Then pushes to `main` run the workflow in `.github/workflows/deploy-pages.yml`. Once the workflow succeeds, the site is published at:

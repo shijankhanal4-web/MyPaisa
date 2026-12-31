@@ -123,5 +123,6 @@ body.dark { --bg:#171922;--panel:#21232e;--text:#f2f3f7;--muted:#a0a5b3;--line:#
 .rate-input{display:flex;align-items:center;gap:8px}
 .rate-input input{max-width:150px}
 #profile-form{display:grid;gap:13px;max-width:520px}
+.roommate-items{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}.roommate-items-header{display:flex;justify-content:space-between;align-items:center;gap:8px}.roommate-items-header h4{margin:0;font-size:13px}.roommate-item-list{display:grid;gap:2px;margin-top:8px}.roommate-item{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;gap:9px;padding:9px 2px;border-bottom:1px solid var(--line);cursor:pointer}.roommate-item:last-child{border-bottom:0}.roommate-item>input{width:16px;height:16px;accent-color:var(--green)}.roommate-item-copy{display:grid;gap:3px;min-width:0}.roommate-item-copy strong{font-size:12px;overflow-wrap:anywhere}.roommate-item-copy small{font-size:10px;color:var(--muted)}.roommate-item>b{font-size:12px;white-space:nowrap}.roommate-item.settled .roommate-item-copy{opacity:.62}.person-card>.roommate-items>.empty-state{font-size:11px;padding:12px 0}
 .profile-settings-card{grid-column:1/-1}
 .profile-settings-card .empty-state{padding:4px 0 12px}

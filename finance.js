@@ -214,6 +214,7 @@ function bindDeleteTransactions(){
             const p=person(t.personId);
             const amountInr=transactionInr(t);
             if(p)p.balance += t.repaymentDirection==='paid' ? -amountInr : amountInr;
+            if(t.roommateItemId&&p?.items){const item=p.items.find(entry=>entry.id===t.roommateItemId);if(item)item.settledAt=null;}
             a.balance += t.repaymentDirection==='paid' ? t.amount : -t.amount;
           }
         }
@@ -260,16 +261,47 @@ function renderPeople(){
   const sharedThisMonth=monthTransactions().filter(t=>t.type==='expense'&&t.shares?.length).reduce((s,t)=>s+transactionInr(t),0);
   const repaidThisMonth=monthTransactions().filter(t=>t.type==='repayment'&&t.repaymentDirection==='received').reduce((s,t)=>s+transactionInr(t),0);
   const owed=state.people.filter(p=>p.balance>0).reduce((s,p)=>s+p.balance,0),owing=state.people.filter(p=>p.balance<0).reduce((s,p)=>s+Math.abs(p.balance),0);
-  document.getElementById('app-content').innerHTML=`<div class="view-head"><div><p class="eyebrow">Shared expenses · INR</p><h2>Roommates</h2></div><button class="primary-button" id="add-person">＋ Add person</button></div><section class="roommate-summary-grid card"><div><span>They owe you</span><b>${money(owed,'INR')}</b></div><div><span>You owe them</span><b>${money(owing,'INR')}</b></div><div><span>Recovered this month</span><b>${money(repaidThisMonth,'INR')}</b></div><div><span>Shared expenses this month</span><b>${money(sharedThisMonth,'INR')}</b></div></section>${state.people.length?`<div class="people-grid">${state.people.map(p=>`<article class="card person-card"><div class="person-top"><div class="person-avatar" style="background:${p.color}">${escapeHtml(p.name.split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.contact||p.notes||'No details')}</p></div></div><div class="person-balance"><div><small>Balance</small><strong style="color:${p.balance>=0?'var(--green)':'#e36d66'}">${p.balance>=0?'Owes you':'You owe'} ${baseMoney(Math.abs(p.balance))}</strong></div><button class="icon-button" data-repay="${p.id}" aria-label="Record repayment">₹</button></div></article>`).join('')}</div>`:'<p class="empty-state card">No roommates added yet. Add a person to start recording shared expenses and balances.</p>'}`;
+  document.getElementById('app-content').innerHTML=`<div class="view-head"><div><p class="eyebrow">Shared expenses · INR</p><h2>Roommates</h2></div><button class="primary-button" id="add-person">＋ Add person</button></div><section class="roommate-summary-grid card"><div><span>They owe you</span><b>${money(owed,'INR')}</b></div><div><span>You owe them</span><b>${money(owing,'INR')}</b></div><div><span>Recovered this month</span><b>${money(repaidThisMonth,'INR')}</b></div><div><span>Shared expenses this month</span><b>${money(sharedThisMonth,'INR')}</b></div></section>${state.people.length?`<div class="people-grid">${state.people.map(p=>{
+    const items=p.items||[];
+    return `<article class="card person-card"><div class="person-top"><div class="person-avatar" style="background:${escapeHtml(p.color||'#315cdb')}">${escapeHtml(p.name.split(' ').map(x=>x[0]).join('').slice(0,2))}</div><div><h3>${escapeHtml(p.name)}</h3><p>${escapeHtml(p.contact||p.notes||'No details')}</p></div></div><div class="person-balance"><div><small>Balance</small><strong style="color:${p.balance>=0?'var(--green)':'#e36d66'}">${p.balance>=0?'Owes you':'You owe'} ${baseMoney(Math.abs(p.balance))}</strong></div>${p.balance&&!items.some(item=>!item.settledAt)?`<button class="icon-button" data-repay="${p.id}" aria-label="Record repayment">₹</button>`:''}</div><section class="roommate-items"><div class="roommate-items-header"><h4>Money list</h4><button class="text-button" data-add-roommate-item="${p.id}">＋ Add item</button></div>${items.length?`<div class="roommate-item-list">${items.slice().sort((a,b)=>b.date.localeCompare(a.date)).map(item=>`<label class="roommate-item ${item.settledAt?'settled':''}"><input type="checkbox" data-settle-item="${p.id}:${item.id}" ${item.settledAt?'checked disabled':''}><span class="roommate-item-copy"><strong>${escapeHtml(item.title)}</strong><small>${item.direction==='owed'?'They owe you':'You owe them'} · ${formatDate(item.date)}${item.settledAt?` · Settled ${formatDate(item.settledAt)}`:''}</small></span><b class="${item.direction==='owed'?'amount-in':'amount-out'}">${item.direction==='owed'?'+':'−'}${money(item.amount,'INR')}</b></label>`).join('')}</div>`:'<p class="empty-state">No items yet. Add a cost to keep track of who owes whom.</p>'}</section></article>`;
+  }).join('')}</div>`:'<p class="empty-state card">No roommates added yet. Add a person to start recording shared expenses and balances.</p>'}`;
   document.getElementById('add-person').onclick=addPerson;
+  document.querySelectorAll('[data-add-roommate-item]').forEach(b=>b.onclick=()=>openRoommateItemModal(b.dataset.addRoommateItem));
+  document.querySelectorAll('[data-settle-item]').forEach(check=>check.onchange=()=>settleRoommateItem(check));
   document.querySelectorAll('[data-repay]').forEach(b=>b.onclick=()=>recordRepayment(b.dataset.repay));
 }
 function addPerson(){
-  const name=prompt('Person name'); if(!name)return;
-  state.people.push({id:'p'+Date.now(),name:name.trim(),contact:'',notes:'',color:'#315cdb',balance:0});saveState();navigate('people');toast('Person added');
+  const name=prompt('Person name'); if(!name?.trim())return;
+  state.people.push({id:'p'+Date.now(),name:name.trim(),contact:'',notes:'',color:'#315cdb',balance:0,items:[]});saveState();navigate('people');toast('Person added');
+}
+function openRoommateItemModal(personId){
+  const p=person(personId);if(!p)return;
+  const form=document.getElementById('roommate-item-form');
+  form.reset();form.elements.personId.value=personId;form.elements.date.value=today;
+  document.getElementById('roommate-item-person-name').textContent=p.name;
+  const modal=document.getElementById('roommate-item-modal');
+  modal.classList.add('open');modal.setAttribute('aria-hidden','false');
+  form.elements.title.focus();
+}
+function settleRoommateItem(check){
+  const [personId,itemId]=check.dataset.settleItem.split(':');
+  const p=person(personId),item=p?.items?.find(entry=>entry.id===itemId);
+  if(!p||!item||item.settledAt){check.checked=Boolean(item?.settledAt);return;}
+  const cash=account('cash');
+  if(!cash){check.checked=false;return toast('Cash account not found');}
+  const received=item.direction==='owed';
+  if(!received&&cash.balance<item.amount){check.checked=false;return toast('Not enough cash available to pay this item');}
+  if(received){cash.balance+=item.amount;p.balance-=item.amount;}
+  else{cash.balance-=item.amount;p.balance+=item.amount;}
+  item.settledAt=today;
+  const transactionId='r'+Date.now();
+  state.transactions.push({id:transactionId,title:`${received?'From':'To'} ${p.name} · ${item.title}`,amount:item.amount,currency:'INR',baseAmount:item.amount,exchangeRate:1,type:'repayment',accountId:'cash',category:'Repayment',date:today,personId:p.id,repaymentDirection:received?'received':'paid',personalAmount:0,shares:[],notes:`Settled roommate item: ${item.title}`,roommateItemId:item.id});
+  recordBalanceSnapshot(today);saveState();navigate('people');
+  toast(received?`Cash received from ${p.name}`:`Cash payment to ${p.name} recorded`);
 }
 function recordRepayment(personId){
   const p=person(personId); if(!p)return;
+  if(p.items?.some(item=>!item.settledAt))return toast('Settle the outstanding items using their checkboxes first');
   if(!p.balance)return toast('There is no outstanding balance for this person');
   const amount=Number(prompt(`Repayment amount (${p.balance>=0?'they pay you':'you pay them'})`,Math.abs(p.balance))); if(!amount||amount<=0)return;
   const direction=p.balance>=0?'received':'paid';
@@ -283,6 +315,17 @@ function recordRepayment(personId){
   recordBalanceSnapshot(today);
   saveState();navigate('people');toast('Repayment recorded');
 }
+document.getElementById('roommate-item-form').onsubmit=e=>{
+  e.preventDefault();
+  const form=new FormData(e.target),p=person(String(form.get('personId')||'')),amount=Number(form.get('amount')),title=String(form.get('title')||'').trim(),direction=String(form.get('direction')||'owed');
+  if(!p)return toast('Choose a roommate');
+  if(!title||!Number.isFinite(amount)||amount<=0)return toast('Enter an item and a valid amount');
+  if(direction!=='owed'&&direction!=='owing')return toast('Choose who owes this amount');
+  p.items=p.items||[];
+  p.items.push({id:'ri'+Date.now(),title,amount,direction,date:String(form.get('date')||today),settledAt:null});
+  p.balance+=direction==='owed'?amount:-amount;
+  saveState();closeModal('roommate-item-modal');navigate('people');toast('Item added to money list');
+};
 function renderBudgets(){
   document.getElementById('app-content').innerHTML=`<div class="view-head"><div><p class="eyebrow">December 2026</p><h2>Monthly budgets</h2></div><button class="primary-button" id="add-budget">＋ Add budget</button></div><div class="budget-grid">${state.budgets.map(b=>{
     const spent=state.transactions.filter(t=>t.type==='expense'&&t.category===b.category&&t.date.startsWith(b.month)).reduce((sum,t)=>sum+transactionInr(t,t.personalAmount||0),0);
@@ -426,6 +469,7 @@ function renderSplitPeople(){
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=e=>{e.preventDefault(); navigate(b.dataset.view);});
 document.querySelectorAll('[data-close-modal]').forEach(b=>b.onclick=()=>closeModal('transaction-modal'));
 document.querySelectorAll('[data-close-account]').forEach(b=>b.onclick=()=>closeModal('account-modal'));
+document.querySelectorAll('[data-close-roommate-item]').forEach(b=>b.onclick=()=>closeModal('roommate-item-modal'));
 function closeModal(id){const m=document.getElementById(id);m.classList.remove('open');m.setAttribute('aria-hidden','true');}
 document.getElementById('add-transaction-button').onclick=openTransactionModal;
 document.getElementById('mobile-add').onclick=openTransactionModal;
