@@ -17,6 +17,7 @@ const today = dateKey();
 let customDateStart = dateKey(new Date(new Date().getFullYear(),new Date().getMonth(),1));
 let customDateEnd = today;
 const defaultState = {
+  profile: { name: '', email: '', phone: '' },
   settings: { baseCurrency: 'INR', dateFormat: 'DD MMM YYYY', theme: 'light', exchangeRates: { INR: 1, NPR: null } },
   accounts: [
     { id: 'cash', name: 'Cash', provider: '', type: 'Cash', currency: 'INR', balance: 0, color: '#35a779' },
@@ -38,6 +39,7 @@ function loadState() {
     const saved = JSON.parse(localStorage.getItem('mypaisa-state'));
     if (!saved) return JSON.parse(JSON.stringify(defaultState));
     const loaded = { ...JSON.parse(JSON.stringify(defaultState)), ...saved };
+    loaded.profile = { ...defaultState.profile, ...(saved.profile || {}) };
     loaded.settings = { ...defaultState.settings, ...(saved.settings || {}), baseCurrency: 'INR' };
     loaded.settings.exchangeRates = { ...defaultState.settings.exchangeRates, ...(saved.settings?.exchangeRates || {}) };
     loaded.balanceSnapshots = saved.balanceSnapshots || [];
@@ -66,6 +68,8 @@ function convert(amount, from) {
 }
 function baseMoney(amount) { return money(amount, 'INR'); }
 function hasNprRate() { return Number.isFinite(Number(state.settings.exchangeRates.NPR))&&Number(state.settings.exchangeRates.NPR)>0; }
+function nprPerInr() { return hasNprRate()?1/state.settings.exchangeRates.NPR:null; }
+function formatExchangeRate(rate) { return Number(rate).toLocaleString('en-IN',{maximumFractionDigits:6}); }
 function transactionInr(t, amount=t.amount) {
   const rate=t.exchangeRate!==undefined?Number(t.exchangeRate):(t.currency==='INR'?1:Number(state.settings.exchangeRates[t.currency]));
   return Number.isFinite(rate)&&rate>0?Number(amount||0)*rate:0;
@@ -132,7 +136,7 @@ function renderDashboard() {
   document.getElementById('app-content').innerHTML=`
     <div class="home-filter-row"><p class="eyebrow">Your finances at a glance · INR</p>${filterControl(activeDateFilter)}</div>
     <section class="home-balance-card">
-      <div><p class="eyebrow">Total available money · INR</p><h2>${money(total,'INR')}</h2><p class="balance-subtitle">Cash + SBI + Prime Bank · Roommate balances excluded</p>${!hasNprRate()?'<button class="rate-warning" data-go="settings">Set NPR → INR rate to include bank balances</button>':''}</div>
+      <div><p class="eyebrow">Total available money · INR</p><h2>${money(total,'INR')}</h2><p class="balance-subtitle">Cash + SBI + Prime Bank · Roommate balances excluded</p>${!hasNprRate()?'<button class="rate-warning" data-go="settings">Enter INR → NPR rate to include bank balances</button>':''}</div>
       <div class="balance-decoration"><span>₹</span></div>
     </section>
     <section class="home-account-grid">${accounts.map(a=>{const value=convert(a.balance,a.currency),pct=total>0?Math.max(0,value/total*100):0;return `<button class="home-account-card" data-view="${a.id==='cash'?'cash':a.id}"><span class="home-account-top"><span class="account-dot" style="background:${a.color}"></span><strong>${escapeHtml(a.name)}</strong><span>${Math.round(pct)}%</span></span><b>${money(a.balance,a.currency)}</b><small>${a.currency==='NPR'?(hasNprRate()?`≈ ${money(value,'INR')} INR · `:'INR equivalent unavailable · '):''}${a.currency} balance</small><span class="account-progress"><i style="width:${pct}%;background:${a.color}"></i></span></button>`}).join('')}</section>
@@ -240,7 +244,7 @@ function renderAccountPage(id) {
   if(!a){document.getElementById('app-content').innerHTML='<p class="empty-state">Account not found. Add the account in Settings.</p>';return;}
   const records=state.transactions.filter(t=>t.accountId===id||t.destinationAccountId===id).sort((x,y)=>y.date.localeCompare(x.date));
   const converted=convert(a.balance,a.currency);
-  document.getElementById('app-content').innerHTML=`<section class="account-hero" style="--account-color:${a.color}"><div><p class="eyebrow">${escapeHtml(a.type)} balance</p><h2>${money(a.balance,a.currency)}</h2><p>${escapeHtml(a.name)} · original ${a.currency} balance</p>${a.currency==='NPR'?`<small>${hasNprRate()?`Current equivalent ${money(converted,'INR')} INR · manual rate ${state.settings.exchangeRates.NPR} INR/NPR`:'Set the NPR → INR rate in Settings to view an equivalent.'}</small>`:''}</div><button class="primary-button" id="account-record">＋ Add transaction</button></section><div class="account-page-head"><div><p class="eyebrow">${records.length} records</p><h2>Account activity</h2></div>${filterControl(activeDateFilter)}</div><article class="card recent-card">${transactionTable(filteredTransactions(activeDateFilter,records))}</article>`;
+  document.getElementById('app-content').innerHTML=`<section class="account-hero" style="--account-color:${a.color}"><div><p class="eyebrow">${escapeHtml(a.type)} balance</p><h2>${money(a.balance,a.currency)}</h2><p>${escapeHtml(a.name)} · original ${a.currency} balance</p>${a.currency==='NPR'?`<small>${hasNprRate()?`Current equivalent ${money(converted,'INR')} INR · manual rate ₹1 = रू${formatExchangeRate(nprPerInr())}`:'Set the INR → NPR rate in Settings to view an equivalent.'}</small>`:''}</div><button class="primary-button" id="account-record">＋ Add transaction</button></section><div class="account-page-head"><div><p class="eyebrow">${records.length} records</p><h2>Account activity</h2></div>${filterControl(activeDateFilter)}</div><article class="card recent-card">${transactionTable(filteredTransactions(activeDateFilter,records))}</article>`;
   document.getElementById('account-record').onclick=()=>{openTransactionModal();document.getElementById('transaction-account').value=id;document.getElementById('transaction-account').dispatchEvent(new Event('change'));};
   bindDateFilter(()=>renderAccountPage(id));bindDeleteTransactions();bindTransactionDetails();
 }
@@ -375,13 +379,20 @@ function renderBalanceHistory(granularity='daily'){
   return `<svg class="history-chart" viewBox="0 0 600 200" role="img" aria-label="${granularity} balance history"><line x1="0" y1="175" x2="600" y2="175" stroke="var(--line)"/><polyline points="${points}" fill="none" stroke="var(--blue)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${values.map((v,i)=>`<circle cx="${i*(600/Math.max(values.length-1,1))}" cy="${170-((v-min)/spread)*130}" r="4" fill="var(--blue)"><title>${formatDate(snapshots[i].date)}: ${money(v,'INR')}</title></circle>`).join('')}</svg><div class="balance-history">${snapshots.slice(-6).map(s=>`<div><span>${formatDate(s.date)}</span><b>${money(s.totalInr,'INR')}</b></div>`).join('')}</div>`;
 }
 function renderSettings(){
-  document.getElementById('app-content').innerHTML=`<div class="view-head"><div><p class="eyebrow">Preferences</p><h2>Settings</h2></div></div><div class="settings-grid"><article class="card setting-card"><h3>Currency &amp; display</h3><div class="setting-row"><span>Consolidated display currency</span><strong>INR</strong></div><div class="setting-row"><span>INR exchange rate</span><strong>₹1 = ₹1</strong></div><div class="setting-row"><span>NPR → INR manual rate</span><input id="npr-rate" type="number" min="0.0001" step="0.0001" value="${hasNprRate()?state.settings.exchangeRates.NPR:''}" placeholder="Enter rate" style="width:110px"></div><p class="empty-state">Updating today’s conversion rate changes current totals only. Each new transaction and balance snapshot keeps its recorded rate.</p><div class="setting-row"><span>Custom categories</span><button class="secondary-button" id="add-category">Add category</button></div></article><article class="card setting-card"><h3>Personalisation &amp; data</h3><div class="setting-row"><span>Theme</span><button class="secondary-button" id="settings-theme">Toggle dark mode</button></div><div class="setting-row"><span>Export data</span><button class="secondary-button" id="settings-export">Download CSV</button></div><div class="setting-row"><span>Clear personal data</span><button class="secondary-button" id="reset-demo">Reset data</button></div><div class="setting-row"><span>Manage accounts</span><button class="secondary-button" id="manage-accounts">Open accounts</button></div></article></div>`;
-  document.getElementById('npr-rate').onchange=e=>{const rate=Number(e.target.value);if(!Number.isFinite(rate)||rate<=0){e.target.value=state.settings.exchangeRates.NPR;return toast('Exchange rate must be greater than zero');}state.settings.exchangeRates.NPR=rate;recordBalanceSnapshot(today);saveState();navigate('settings');toast('Current NPR conversion rate updated');};
+  document.getElementById('app-content').innerHTML=`<div class="view-head"><div><p class="eyebrow">Preferences</p><h2>Settings</h2></div></div><div class="settings-grid"><article class="card setting-card"><h3>Currency &amp; display</h3><div class="setting-row"><span>Consolidated display currency</span><strong>INR</strong></div><div class="setting-row"><span>INR exchange rate</span><strong>₹1 = ₹1</strong></div><label class="field rate-field"><span>Manual exchange rate</span><span class="rate-input"><strong>₹1 =</strong><input id="inr-to-npr-rate" type="number" min="0.0001" step="0.0001" value="${hasNprRate()?formatExchangeRate(nprPerInr()):''}" placeholder="Enter NPR per INR"><strong>NPR</strong></span></label><p class="empty-state">Enter how many NPR equal ₹1. Current bank equivalents use the inverse rate. New transactions and saved historical rates are not changed.</p><div class="setting-row"><span>Custom categories</span><button class="secondary-button" id="add-category">Add category</button></div></article><article class="card setting-card"><h3>Personalisation &amp; data</h3><div class="setting-row"><span>Theme</span><button class="secondary-button" id="settings-theme">Toggle dark mode</button></div><div class="setting-row"><span>Export data</span><button class="secondary-button" id="settings-export">Download CSV</button></div><div class="setting-row"><span>Clear personal data</span><button class="secondary-button" id="reset-demo">Reset data</button></div><div class="setting-row"><span>Manage accounts</span><button class="secondary-button" id="manage-accounts">Open accounts</button></div></article><article class="card setting-card profile-settings-card" id="profile-settings"><h3>Personal profile</h3><p class="empty-state">These details are saved only in this browser and used to personalise your account.</p><form id="profile-form"><label class="field"><span>Full name</span><input name="name" autocomplete="name" required maxlength="80" value="${escapeHtml(state.profile.name)}" placeholder="Your name"></label><label class="field"><span>Email address</span><input name="email" type="email" autocomplete="email" maxlength="120" value="${escapeHtml(state.profile.email)}" placeholder="Optional"></label><label class="field"><span>Phone number</span><input name="phone" type="tel" autocomplete="tel" maxlength="40" value="${escapeHtml(state.profile.phone)}" placeholder="Optional"></label><button type="submit" class="primary-button">Save profile</button></form></article></div>`;
+  document.getElementById('inr-to-npr-rate').onchange=e=>{const rate=Number(e.target.value);if(!Number.isFinite(rate)||rate<=0){e.target.value=hasNprRate()?formatExchangeRate(nprPerInr()):'';return toast('Exchange rate must be greater than zero');}state.settings.nprPerInrRate=rate;state.settings.exchangeRates.NPR=1/rate;recordBalanceSnapshot(today);saveState();navigate('settings');toast('INR to NPR rate saved');};
+  document.getElementById('profile-form').onsubmit=e=>{e.preventDefault();const form=new FormData(e.target);state.profile={name:String(form.get('name')||'').trim(),email:String(form.get('email')||'').trim(),phone:String(form.get('phone')||'').trim()};saveState();updateProfileDisplay();toast('Profile saved');};
   document.getElementById('settings-theme').onclick=toggleTheme;
   document.getElementById('settings-export').onclick=exportCsv;
   document.getElementById('add-category').onclick=()=>{const name=prompt('Category name');if(!name?.trim())return;const category=name.trim();if(!state.categories.some(c=>c.toLowerCase()===category.toLowerCase()))state.categories.push(category);saveState();navigate('settings');toast('Category added');};
   document.getElementById('reset-demo').onclick=()=>{if(confirm('Clear all saved personal finance data?')){localStorage.removeItem('mypaisa-state');state=loadState();navigate('home');}};
   document.getElementById('manage-accounts').onclick=()=>navigate('accounts');
+}
+function updateProfileDisplay(){
+  const name=state.profile.name.trim();
+  document.getElementById('profile-display-name').textContent=name||'Set up your profile';
+  document.getElementById('profile-display-meta').textContent=state.profile.email||state.profile.phone||'Edit profile';
+  document.getElementById('profile-avatar').textContent=name?name.split(/\s+/).slice(0,2).map(part=>part[0].toUpperCase()).join(''):'MP';
 }
 function toggleTheme(){document.body.classList.toggle('dark');state.settings.theme=document.body.classList.contains('dark')?'dark':'light';saveState();}
 function bindViewButtons(){document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>navigate(b.dataset.go));}
@@ -420,6 +431,7 @@ document.getElementById('add-transaction-button').onclick=openTransactionModal;
 document.getElementById('mobile-add').onclick=openTransactionModal;
 document.getElementById('menu-button').onclick=()=>document.querySelector('.sidebar').classList.toggle('open');
 document.getElementById('theme-button').onclick=toggleTheme;
+document.getElementById('profile-button').onclick=()=>{navigate('settings');document.getElementById('profile-settings').scrollIntoView({behavior:'smooth',block:'start'});};
 document.getElementById('shared-check').onchange=e=>document.getElementById('split-panel').hidden=!e.target.checked;
 document.querySelectorAll('input[name="type"]').forEach(r=>r.onchange=()=>{
   const type=document.querySelector('input[name="type"]:checked').value;
@@ -522,5 +534,6 @@ function exportCsv(){
 }
 
 if(state.settings.theme==='dark')document.body.classList.add('dark');
+updateProfileDisplay();
 document.getElementById('today-label').textContent=new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long'});
 navigate('home');

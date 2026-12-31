@@ -14,7 +14,7 @@ Then visit `http://localhost:8000`.
 
 ## Data and privacy
 
-The app stores balances, transactions, exchange-rate settings, and snapshots in the current browser's local storage. It has no server-side database, bank connection, or live exchange-rate feed. Set the NPR-to-INR exchange rate in Settings. Avoid using a shared browser profile for personal finance data.
+The app stores balances, transactions, exchange-rate settings, profile details, and snapshots in the current browser's local storage. It has no server-side database, bank connection, or live exchange-rate feed. In Settings, enter how many NPR equal ₹1. Avoid using a shared browser profile for personal finance data.
 
 ## Deployment
 

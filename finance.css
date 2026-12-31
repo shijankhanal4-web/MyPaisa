@@ -117,3 +117,11 @@ body.dark { --bg:#171922;--panel:#21232e;--text:#f2f3f7;--muted:#a0a5b3;--line:#
 @media(prefers-reduced-motion:reduce){.home-account-card,.home-metric-card{transition:none}}
 [hidden]{display:none!important}
 .transfer-value{color:var(--blue)}
+.profile-action{border:0;background:transparent;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.profile-action:hover{background:#f7f8fb}
+.rate-field{margin-top:14px}
+.rate-input{display:flex;align-items:center;gap:8px}
+.rate-input input{max-width:150px}
+#profile-form{display:grid;gap:13px;max-width:520px}
+.profile-settings-card{grid-column:1/-1}
+.profile-settings-card .empty-state{padding:4px 0 12px}
