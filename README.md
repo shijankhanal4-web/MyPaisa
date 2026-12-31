@@ -18,6 +18,6 @@ The app stores balances, transactions, exchange-rate settings, and snapshots in 
 
 ## Deployment
 
-Pushing to `main` runs the GitHub Pages workflow in `.github/workflows/deploy-pages.yml`. Once the workflow succeeds, the site is published at:
+For the first deployment, a repository owner must select **Settings → Pages → Build and deployment → GitHub Actions**. Then pushes to `main` run the workflow in `.github/workflows/deploy-pages.yml`. Once the workflow succeeds, the site is published at:
 
 `https://shijankhanal4-web.github.io/MyPaisa/`
